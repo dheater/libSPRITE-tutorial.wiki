@@ -17,6 +17,6 @@ A good first step is to build a simple, straight forward application that prints
 
 Create a file called `sprite_main.cpp`. For this first step, we are not going to use the SCALE Lua interface. We will stick with straight C/C++.
 
+Start by creating a directory called `task`. This is where we will put source code for SRTX tasks. The write the following two source files.
 
-
-
+Hello.hpp
