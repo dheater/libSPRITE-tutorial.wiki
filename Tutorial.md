@@ -168,7 +168,7 @@ Then add a CMakeLists.txt file at the top level to build the project.
                    task/Hello.cpp)
     
     # Specify libraries to link.
-    target_link_libraries(sprite_main SPRITE_SRTX pthread)
+    target_link_libraries(sprite_main SPRITE_SRTX rt pthread)
 
 To build the executable, create a directory called `build` and `cd` into that directory. Execute `cmake ..` to generate the Makefiles. Then enter `make` to create an executable called `sprite_main`.
 
@@ -274,7 +274,7 @@ sprite_main.cpp
     
     int main(int argc, char* argv[])
     {
-        argc; // Supress unused variable warning.
+        (void)argc; // Supress unused variable warning.
     
         SCALE::Scale_if& scale = SCALE::Scale_if::get_instance();
     
@@ -375,7 +375,7 @@ Finally, we need to modify CMakelists.txt.
                    task/Hello.cpp)
     
     # Specify libraries to link.
-    target_link_libraries(sprite_main SPRITE_SCALE SPRITE_SRTX SPRITE_units pthread ${LIBS})
+    target_link_libraries(sprite_main SPRITE_SCALE SPRITE_SRTX SPRITE_units pthread rt ${LIBS})
     
     # Copy Lua scripts to the build directory.
     file(COPY hello.lua DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
