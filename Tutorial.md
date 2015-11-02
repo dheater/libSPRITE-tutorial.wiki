@@ -15,6 +15,8 @@ This tutorial will walk you through some of the basics of building an applicatio
 ## Step 1
 A good first step is to build a simple, straight forward application that prints "Hello World!"
 
+The source code for this step is available [here](https://github.com/dheater/libSPRITE-tutorial/tree/step1)
+
 Create a file called `sprite_main.cpp`. For this first step, we are not going to use the SCALE Lua interface. We will stick with straight C/C++.
 
 Start by creating a directory called `task`. This is where we will put source code for SRTX tasks. The write the following two source files.
