@@ -175,3 +175,8 @@ You must have root privledges to run the executable. This is required because ta
 So what happens here. Well, we've created an executable that has one task called `Hello`. There is also a scheduler task running in the system and the `Hello` task is registered with the scheduler. Both the scheduler and the `Hello` task are set to run at 1 Hz with the scheduler running at the highest priority in the system and the `Hello` task running a the highest priority minus 1 `--tp.prio`.
 
 The scheduler and `Hello` tasks are both started and continue to run until `control-C` is entered, at which point the `Hello` task and the scheduler are stopped and the program exits.
+
+### Bonus tip
+So what's up with the `IPRINTF("Hello World!\n")`? The definition comes from the `base/XPRINTF.h` file in libSPRITE/base. It is a macro that can be turned on and off. `IPRINTF` stands for "information print". The `base/XPRINTF.h` header also contains macros for `DPRINTF` (debug), `WPRINTF` (warning), and `EPRINTF` (error).
+
+By adding the line `set_property(SOURCE task/Hello.cpp APPEND_STRING PROPERTY COMPILE_FLAGS " -DNO_PRINT_INFO")` to `CMakeLists.txt`, you can turn off the print statement. This can be quite useful in controlling the level of verbosity on a file by file or system wide basis. Just use `-DPRINT_DEBUG`, `-DNO_PRINT_WARNING`, and `-DNO_PRINT_ERROR` to change the default behavior of `DPRINTF`, `WPRINTF`, and `EPRINTF` macros respectively. Note that the default behavior of `DPRINTF` is to not print.
