@@ -5,7 +5,7 @@ This tutorial will walk you through some of the basics of building an applicatio
 
 [libSPRITE](https://github.com/nasa/libSPRITE) hides some of the complexity of building multi-threaded applications and attempts to reduce the errors and indeterminism associated with concurrent programming. Especially when running on multi-core machines.
 
-#Prereqisites
+#Prerequisites
 * A C++ compiler
 * CMake
 * Lua development tools
