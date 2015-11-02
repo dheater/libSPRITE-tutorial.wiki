@@ -182,3 +182,17 @@ The scheduler and `Hello` tasks are both started and continue to run until `cont
 So what's up with the `IPRINTF("Hello World!\n")`? The definition comes from the `base/XPRINTF.h` file in libSPRITE/base. It is a macro that can be turned on and off. `IPRINTF` stands for "information print". The `base/XPRINTF.h` header also contains macros for `DPRINTF` (debug), `WPRINTF` (warning), and `EPRINTF` (error).
 
 By adding the line `set_property(SOURCE task/Hello.cpp APPEND_STRING PROPERTY COMPILE_FLAGS " -DNO_PRINT_INFO")` to `CMakeLists.txt`, you can turn off the print statement. This can be quite useful in controlling the level of verbosity on a file by file or system wide basis. Just use `-DPRINT_DEBUG`, `-DNO_PRINT_WARNING`, and `-DNO_PRINT_ERROR` to change the default behavior of `DPRINTF`, `WPRINTF`, and `EPRINTF` macros respectively. Note that the default behavior of `DPRINTF` is to not print.
+
+## Step 2
+
+Source code for step 2 is available [here](https://github.com/dheater/libSPRITE-tutorial/tree/step2)
+
+Notice that the `execute()` function in the `Hello` task returns `true`. When a task returns `true` it signals the scheduler that the task should be scheduled again. By returning `false` from the `execute()` function we can cause the scheduler to remove the task from the schedule. This slightly modified `execute()` function runs 5 times then exits.
+
+    bool Hello::execute()
+    {
+        static unsigned int i = 0;
+        IPRINTF("Hello World\n");
+        return (++i < 5); 
+    }
+
