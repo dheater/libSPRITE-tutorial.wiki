@@ -171,3 +171,7 @@ Then add a CMakeLists.txt file at the top level to build the project.
 To build the executable, create a directory called `build` and `cd` into that directory. Execute `cmake ..` to generate the Makefiles. Then enter `make` to create an executable called `sprite_main`.
 
 You must have root privledges to run the executable. This is required because tasks are set to real-time priorities. If you are not root, you will get a warning to run using `sudo`.
+
+So what happens here. Well, we've created an executable that has one task called `Hello`. There is also a scheduler task running in the system and the `Hello` task is registered with the scheduler. Both the scheduler and the `Hello` task are set to run at 1 Hz with the scheduler running at the highest priority in the system and the `Hello` task running a the highest priority minus 1 `--tp.prio`.
+
+The scheduler and `Hello` tasks are both started and continue to run until `control-C` is entered, at which point the `Hello` task and the scheduler are stopped and the program exits.
