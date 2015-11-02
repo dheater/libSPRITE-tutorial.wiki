@@ -196,3 +196,189 @@ Notice that the `execute()` function in the `Hello` task returns `true`. When a 
         return (++i < 5); 
     }
 
+# Using [SCALE](https://github.com/nasa/libSPRITE/wiki/SCALE)
+## Step 3.
+
+Next we will convert this simple world application to be executed using the [SCALE](https://github.com/nasa/libSPRITE/wiki/SCALE) bindings to the Lua scripting language.
+
+Source code for step 3 is available [here](https://github.com/dheater/libSPRITE-tutorial/tree/step3)
+
+First, we create a class that binds the `Hello World` task to Lua using the SCALE language extension.
+
+task/Hello_lua.hpp
+
+    #ifndef __task_Hello_lua_hpp__
+    #define __task_Hello_lua_hpp__
+    
+    #include "SCALE/LuaWrapper.h"
+    #include "task/Hello.hpp"
+    
+    namespace task {
+    
+        class Hello_lua {
+          public:
+            /**
+             * The name registered with Lua to describe the class.
+             */
+            static const char class_name[];
+    
+            /**
+             * The set of methods being exposed to Lua through the adapter
+             * class.
+             */
+            static luaL_Reg methods[];
+    
+            /**
+             * Allocate a new instance of the Hello task.
+             * @param L Pointer to the Lua state.
+             * @return A pointer to the Task.
+             */
+            static Hello *allocator(lua_State *L)
+            {
+                return new Hello(luaL_checkstring(L, 1));
+            }
+    
+            /**
+             * Register the contents of this class as an adapter between Lua
+             * and C++ representations of SRTX::Task.
+             * @param L Pointer to the Lua state.
+             * @return Number of elements being passed back through the Lua
+             * stack.
+             */
+            static int register_class(lua_State *L)
+            {
+                luaW_register<Hello>(L, "Hello", NULL, methods, allocator);
+                luaW_extend<Hello, SRTX::Task>(L);
+                return 0;
+            }
+        };
+    
+        const char Hello_lua::class_name[] = "Hello";
+    
+        luaL_Reg Hello_lua::methods[] = { { NULL, NULL } };
+    
+    } // namespace
+    
+    #endif // __task_Hello_lua_hpp__
+
+The above piece of code looks nasty (and it kinda is). It's doing some magic looking stuff right now. We'll get to explaining some of the pieces later, for now, know that as you create more tasks, you can usually just copy this code and change the name when you add new tasks.
+
+Now we rewrite the `main()` function to use the Lua script in place of hard-coded C++ tasks.
+
+sprite_main.cpp
+
+    #include <SCALE/Scale_if.h>
+    #include <base/XPRINTF.h>
+    
+    #include "task/Hello_lua.hpp"
+    
+    int main(int argc, char* argv[])
+    {
+        argc; // Supress unused variable warning.
+    
+        SCALE::Scale_if& scale = SCALE::Scale_if::get_instance();
+    
+        /* Register my tasks with with the Lua executive.
+         */
+        task::Hello_lua::register_class(scale.state());
+    
+        /* Execute the main script that drives the simulation.
+         */
+        if(false == scale.run_script(argv[1]))
+        {
+            EPRINTF("Failed executing script: %s\n", argv[1]);
+            return -1;
+        }
+    
+        return 0;
+    }
+
+So main just got a lot simpler. Now we create a Lua script that defines the tasks, thier parameters, and starts and stops them.
+
+hello.lua
+
+
+    package.path = '/usr/local/lib/SPRITE/?.lua;' .. package.path
+    local s = require 'scheduler'
+    
+    --------------------------------------------------------------------------------
+    -- Initialize the tasks.
+    --------------------------------------------------------------------------------
+    
+    -- Create task properties and set an initial priority.
+    tp = Task_properties.new()
+    priority = tp:MAX_USER_TASK_PRIO()
+    
+    -- Create the scheduler.
+    SCHEDULER_PERIOD = s.HZ_to_period(1)
+    scheduler = s.create(tp, SCHEDULER_PERIOD, priority)
+    priority = priority - 1
+    
+    -- Create the hello world task.
+    hello = Hello.new("Hello")
+    s.set_task_properties(hello, tp, SCHEDULER_PERIOD, priority)
+    priority = priority - 1
+    
+    --------------------------------------------------------------------------------
+    -- Start up the tasks.
+    --------------------------------------------------------------------------------
+    
+    -- Start everything up.
+    print "Starting tasks..."
+    scheduler:start()
+    hello:start()
+    
+    -- Use debug to pause the script and let the tasks run.
+    print "Use control-D to cleanly terminate execution."
+    debug:debug()
+    
+    --------------------------------------------------------------------------------
+    -- Terminate the tasks.
+    --------------------------------------------------------------------------------
+    
+    print "...Exiting"
+    
+    hello:stop()
+    scheduler:stop()
+
+Notice that the Lua script is now doing much of the work that had been in the `main()` function. An advantage here is that tasks, task rates, priorities, etc, can all be modified in the Lua script without the need for recompiling the application. We'll see some additional benefits later.
+
+To finish up, we need to modify the CMakeLists.txt file.
+
+At the time of writing, CMake does not handle varying versions of Lua, so we'll supply our own module for finding the correct paths for Lua. At the top level source directory, create the directory path `cmake/Modules` and download this [FindLua.cmake](https://raw.githubusercontent.com/dheater/libSPRITE-tutorial/master/cmake/Modules/FindLua.cmake) file.
+
+Finally, we need to modify CMakelists.txt.
+
+    cmake_minimum_required(VERSION 2.8)
+    
+    # I like to have the warning level set high.
+    add_definitions("-Wall -Wextra -Wparentheses -Wuninitialized -Wcomment -Wformat -Weffc++")
+    
+    # Set target specific rules.
+    #set_property(SOURCE task/Hello.cpp APPEND_STRING PROPERTY COMPILE_FLAGS " -DNO_PRINT_INFO")
+    
+    # Find Lua and set paths to Lua
+    set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/Modules/")
+    find_package(Lua REQUIRED)
+    include_directories(${LUA_INCLUDE_DIR})
+    set(LIBS ${LIBS} ${LUA_LIBRARIES})
+    
+    # Add the source tree directory to the search path for include files.
+    # Add the path to the libSPRITE header files.
+    include_directories(${CMAKE_CURRENT_SOURCE_DIR} "/usr/local/include/SPRITE")
+    
+    # Set libSPRITE in the libraries path.
+    link_directories(/usr/local/lib/SPRITE)
+    
+    # Add the executable and it's source.
+    add_executable(sprite_main sprite_main.cpp
+                   task/Hello.cpp)
+    
+    # Specify libraries to link.
+    target_link_libraries(sprite_main SPRITE_SCALE SPRITE_SRTX SPRITE_units pthread ${LIBS})
+    
+    # Copy Lua scripts to the build directory.
+    file(COPY hello.lua DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+
+Now to run the executable, we must supply the Lua script to be used with the executable.
+`sudo ./sprite_main hello.lua`
