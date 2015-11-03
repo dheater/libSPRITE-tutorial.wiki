@@ -382,3 +382,9 @@ Finally, we need to modify CMakelists.txt.
 
 Now to run the executable, we must supply the Lua script to be used with the executable.
 `sudo ./sprite_main hello.lua`
+
+### Modifying task properties from Lua
+One advantage of specifying task properties in the Lua script is that they are easily modifiable. The current `hello.lua` sets the task to run periodically at 1 Hz. Let's change the task to run aperiodically by setting the rate to 0. This means the task will run as fast as possible. Normally, we would use aperiodic tasks in cases where the task blocks on something, like an input. Since this task just runs a fixed number of times then exits it will be OK.
+
+    s.set_task_properties(hello, tp, 0, priority) -- 0 means aperiodic
+
