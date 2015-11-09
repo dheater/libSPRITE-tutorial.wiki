@@ -297,7 +297,6 @@ So main just got a lot simpler. Now we create a Lua script that defines the task
 
 hello.lua
 
-
     package.path = '/usr/local/lib/SPRITE/?.lua;' .. package.path
     local s = require 'scheduler'
     
@@ -388,3 +387,153 @@ One advantage of specifying task properties in the Lua script is that they are e
 
     s.set_task_properties(hello, tp, 0, priority) -- 0 means aperiodic
 
+## Step 4
+Note that we use the Lua debugger to get a prompt that pauses execution of the script (the tasks run independent of the debug shell). From this debug shell we can execute any Lua command valid in the current environment. For example we can stop and start tasks.
+
+Type:
+
+    hello:stop()
+    hello:start()
+
+Note that "Hello world!" only prints once when we run from the command line. That is because the exit condition is already satisfied. Let's expose some functions to Lua that allow us to manipulate the number of times the task executes.
+
+## Step 4
+Source code for step 4 is available [here](https://github.com/dheater/libSPRITE-tutorial/tree/step4)
+
+We'll change task allocator function to take a second parameter indicating the number of times to run the execute function.
+
+    static Hello *allocator(lua_State *L) 
+    {
+         return new Hello(luaL_checkstring(L, 1), luaL_checknumber(L, 2));
+    }
+
+We'll also add a function binding to Lua to allow use to modify the number of times the execute function run.
+
+    /**
+     * Set the number of times the task should run.
+     * @param L Pointer to the Lua state.
+     * @return Number of elements being passed back through the Lua stack.
+     */
+    static int set_ntimes(lua_State *L)
+    {
+        Hello *p = luaW_check<Hello>(L, 1);
+        p->set_ntimes(luaL_checknumber(L, 2));
+        return 0;
+    }
+
+And add the new `set_ntimes()` function to the list of methods to register with Lua.
+
+    luaL_Reg Hello_lua::methods[] = { { "set_ntimes", Hello_lua::set_ntimes },
+                                      { NULL, NULL } };
+
+Now we modify the `Hello` task to implement the logic for setting the number of times to execute.
+
+    #ifndef task_Hello_hpp
+    #define task_Hello_hpp
+    
+    #include "SRTX/Task.h"
+    
+    namespace task {
+        class Hello : public SRTX::Task {
+    
+          public:
+            /**
+             * Constructor.
+             * @param name Task name.
+             * @param ntimes Number of times to run before exiting the task.
+             */
+            Hello(const char *const name, unsigned int ntimes);
+    
+            /**
+             * Initialization routine.
+             * @return true on success or false on failure.
+             */
+            bool init();
+    
+            /**
+             * This the the function that gets executed on a periodic basis
+             * each time this task is scheduler to run.
+             * @return Return true to continue execution or false to terminate
+             * the task.
+             */
+            bool execute();
+    
+            /**
+             * Terminate routine.
+             */
+            void terminate();
+    
+            /**
+             * Set the number of times the program executes.
+             * @param ntimes Number of times to execute.
+             */
+            void set_ntimes(unsigned int ntimes);
+    
+          private:
+            /**
+             * Number of times to run.
+             */
+            unsigned int m_ntimes;
+    
+            /**
+             * Number of times we have run.
+             */
+            unsigned int m_count;
+        };
+    
+    } // namespace
+    
+    #endif // task_Hello_hpp
+
+
+    #include "task/Hello.hpp"
+    #include "base/XPRINTF.h"
+    
+    namespace task {
+    
+        Hello::Hello(const char *const name, unsigned int ntimes)
+            : SRTX::Task(name)
+            , m_ntimes(ntimes)
+            , m_count(0)
+        {
+        }
+    
+        bool Hello::init()
+        {
+            m_count = 0;
+            return true;
+        }
+    
+        bool Hello::execute()
+        {
+            IPRINTF("Hello World\n");
+            return (++m_count < m_ntimes);
+        }
+    
+        void Hello::terminate()
+        {
+        }
+    
+        void Hello::set_ntimes(unsigned int ntimes)
+        {
+            m_count = 0;
+            m_ntimes = ntimes;
+        }
+    
+    } // namespace
+
+Add the definition of a global variable to the `hello.lua` file. We could hard code this, but as scripts become large it can be nice to have a single place to list modifiable parameters.
+
+    --------------------------------------------------------------------------------
+    -- Set some script constants
+    --------------------------------------------------------------------------------
+    
+    HELLO_NTIMES = 10
+
+And modify the `new` call to pass the initial number of times to run.
+
+    hello = Hello.new("Hello", HELLO_NTIMES)
+
+Now when we can change the number of times the `execute()` method gets called by changing the `HELLO_NTIMES` parameter in the Lua script. We can also call enter a new value for the number of times to execte using a call like `hello:set_ntimes(7)` at the Lua debug prompt. If the task has already completed and stopped, you can still change the number of times to run then enter `hello:start()` to run again with the new parameter. If the `execute()` function is still being called, calling `hello:set_ntimes(x)` will reset the count and cause it to run `x` more times. Play around!
+
+NOTE: CMake copies the `hello.lua` file to the CMake build directory. Changes should be made to the original `hello.lua` file. After making changes to `hello.lua` be sure to go back until the build directory and rerun `cmake ..` to copy the changes to the build directory.
