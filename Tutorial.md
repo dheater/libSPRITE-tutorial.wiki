@@ -546,7 +546,7 @@ Source code for step 5 is available [here](https://github.com/dheater/libSPRITE-
 
 A key feature of libSPRITE is the deterministic publish/subscribe mechanism provided by the SRTX library.
 
-There are many implementations of publish/subscribe. The one provide here is intentionally simple. It only supports communication with tasks on that are part of the same application running on a single computer. That decision was made to adhere to the "simple" nature of SRTX (Simple RunTime eXecutive).
+There are many implementations of publish/subscribe. The one provided here is intentionally simple. It only supports communication with tasks on that are part of the same application running on a single computer. That decision was made to adhere to the "simple" nature of SRTX (Simple RunTime eXecutive).
 
 By deterministic publish/subscribe, we refer to the property that messages are always delivered in the same order, adhering to the same set of rules, from run to run of the application, regardless of the number of CPUs/cores in the system. This property is important when developing applications on one set of hardware and deploying the final system on different hardware as is the case when we develop spacecraft software on multicore desktop computers, and later deploy to typically, single core flight hardware. This property is also useful for running repeatable simulations without regard to the hardware the simulation is run upon.
 
@@ -960,7 +960,7 @@ task/Pong_lua.hpp
     
     #endif // __task_Pong_lua_hpp__
 
-Notice that each publication and subscription is created in the `init()` function of the task, and takes the argument `get_period()`. This passes the periodic rate of the task which is used to enforce deterministic delivery. For periodic tasks, messages are *latched* at the beginning of the frame for that task's rategroup. I.e., for a 1hz task, before the schedule runs any 1hz task, it makes a copy of all messages subscribed to by 1hz tasks, and the copy is used, even if a task running at a different peridoic rate publishes new data.
+Notice that each publication and subscription is created in the `init()` function of the task, and takes the argument `get_period()`. This passes the periodic rate of the task which is used to enforce deterministic delivery. For periodic tasks, messages are *latched* at the beginning of the frame for that task's rategroup. I.e., for a 1hz task, before the schedule runs any 1hz task, it makes a copy of all messages subscribed to by 1hz tasks, and the copy is used, even if a task running at a different periodic rate publishes new data.
 
 Aperiodic tasks can also use the publish/subscribe mechanism, but deterministic delivery is not guaranteed. It is often useful for aperiodic tasks to use the `get_blocking()` method in place of the `get()` method on data that it subscribes to. In this way, the aperiodic task only runs when new data arrives.
 
@@ -1048,10 +1048,10 @@ In CMakeLists.txt, and the new task `*.cpp` files to the `add_executable()` call
 
 And add an argument to copy the `ping_pong.lua` file to the `build` directory for convenience:
 
-# Copy Lua scripts to the build directory.
-file(COPY hello.lua ping_pong.lua DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+    # Copy Lua scripts to the build directory.
+    file(COPY hello.lua ping_pong.lua DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
-Notice that the main program still includes, the `Hello` task, but since we don't create the `hello` task in the `ping_pong.lua` file, that task doesn't exist in the running system. It can be useful to have difference *.lua* scripts or modify scripts to remove task or create alternate tasks when testing and debugging systems.
+Notice that the main program still includes, the `Hello` task, but since we don't create the `hello` task in the `ping_pong.lua` file, that task doesn't exist in the running system. It can be useful to have different *.lua* scripts or modify scripts to remove tasks or create alternate tasks when testing and debugging systems.
 
 Now to test our program:
 
@@ -1082,8 +1082,10 @@ You should get an output like this:
 
 In the `ping_pong.lua` script we set the `ping` tasks to run at 1hz, and the pong task to run three times slower, and that's exactly what we get.
 
-Notice that the Ping task gets an error the first time it tries to get Pong's data. That's because the input to ping was latched before Pong had a chance to write it's first output. You can also see that when Pong updates it's value, Ping doesn't see the new value of Pong until the 3 second period of the Pong task completes. That is the other half of ensuring deterministic data delivery. Slower tasks don't see new data from faster tasks until thier next frame, and faster tasks don't see slower tasks data until the slower task has completed its frame.
+Notice that the Ping task gets an error the first time it tries to get Pong's data. That's because the input to ping was latched before Pong had a chance to write it's first output. You can also see that when Pong updates it's value, Ping doesn't see the new value of Pong until the 3 second period of the Pong task completes. That is the other half of ensuring deterministic data delivery.
 
-An exception is made when tasks run at the same rate. Same rate data is not latched. Tasks running at the same rate run in priority order. The published data from a higher priority task will be immediatly avaialble to the lower priority tasks and dterministic delivery is still guaranteed regardless of the number of CPU-cores available.
+Slower tasks don't see new data from faster tasks until thier next frame, and faster tasks don't see slower tasks data until the slower task has completed its frame.
+
+An exception is made when tasks run at the same periodic rate. Same rate data is not latched. Tasks running at the same rate run in priority order. The published data from a higher priority task will be immediately avaialble to the lower priority tasks and deterministic delivery is still guaranteed regardless of the number of CPU-cores available.
 
 Play with the order and rates of the ping and pong tasks to see how the behavior varies.
