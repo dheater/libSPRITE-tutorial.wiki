@@ -539,3 +539,551 @@ And modify the `new` call to pass the initial number of times to run.
 Now when we can change the number of times the `execute()` method gets called by changing the `HELLO_NTIMES` parameter in the Lua script. We can also call enter a new value for the number of times to execte using a call like `hello:set_ntimes(7)` at the Lua debug prompt. If the task has already completed and stopped, you can still change the number of times to run then enter `hello:start()` to run again with the new parameter. If the `execute()` function is still being called, calling `hello:set_ntimes(x)` will reset the count and cause it to run `x` more times. Play around!
 
 NOTE: CMake copies the `hello.lua` file to the CMake build directory. Changes should be made to the original `hello.lua` file. After making changes to `hello.lua` be sure to go back until the build directory and rerun `cmake ..` to copy the changes to the build directory.
+
+# Publish/Subscribe
+## Step 5
+Source code for step 5 is available [here](https://github.com/dheater/libSPRITE-tutorial/tree/step5)
+
+A key feature of libSPRITE is the deterministic publish/subscribe mechanism provided by the SRTX library.
+
+There are many implementations of publish/subscribe. The one provide here is intentionally simple. It only supports communication with tasks on that are part of the same application running on a single computer. That decision was made to adhere to the "simple" nature of SRTX (Simple RunTime eXecutive).
+
+By deterministic publish/subscribe, we refer to the property that messages are always delivered in the same order, adhering to the same set of rules, from run to run of the application, regardless of the number of CPUs/cores in the system. This property is important when developing applications on one set of hardware and deploying the final system on different hardware as is the case when we develop spacecraft software on multicore desktop computers, and later deploy to typically, single core flight hardware. This property is also useful for running repeatable simulations without regard to the hardware the simulation is run upon.
+
+The first step in a publish/subscribe system is to create the messages to be passed in the system. Create a directory called `topic` at the same level as `task`, and insert the following files `Ping.hpp` and `Pong.hpp` within the `topic` directory.
+
+topic/Ping.hpp
+
+    #ifndef topic_Ping_hpp
+    #define topic_Ping_hpp
+    
+    namespace topic {
+        /**
+         * This is the Ping message type.
+         */
+        typedef struct {
+            unsigned int count;
+        } Ping_msg_t;
+    
+        /**
+         * This is the Ping message name.
+         */
+        const char ping_topic[] = "Ping";
+    
+    } // namespace
+    
+    #endif // topic_Ping_hpp
+    
+topic/Pong.hpp
+    
+    #ifndef topic_Pong_hpp
+    #define topic_Pong_hpp
+    
+    namespace topic {
+        /**
+         * This is the Pong message type.
+         */
+        typedef struct {
+            unsigned int count;
+        } Pong_msg_t;
+    
+        /**
+         * This is the Pong message name.
+         */
+        const char pong_topic[] = "Pong";
+    
+    } // namespace
+    
+    #endif // topic_Pong_hpp
+
+You can probably guess that the next step is to create a `Ping` task and a `Pong` task, and they are going to send each other messages using the publish/subscribe system.
+
+task/Ping.hpp
+
+    #ifndef task_Ping_hpp
+    #define task_Ping_hpp
+    
+    #include <SRTX/Task.h>
+    #include <SRTX/Publication.h>
+    #include <SRTX/Subscription.h>
+    #include "topic/Ping.hpp"
+    #include "topic/Pong.hpp"
+    
+    namespace task {
+        class Ping : public SRTX::Task {
+          public:
+            /**
+             * Constructor.
+             * @param name Task name.
+             */
+            Ping(const char *const name);
+    
+            /**
+             * Initialization routine.
+             * @return true on success or false on failure.
+             */
+            bool init();
+    
+            /**
+             * This the the function that gets executed on a periodic basis
+             * each time this task is scheduler to run.
+             * @return Return true to continue execution or false to terminate
+             * the task.
+             */
+            bool execute();
+    
+            /**
+             * Terminate routine.
+             */
+            void terminate();
+    
+          private:
+            /* Hide copy constructor and assignment operator.
+             */
+            Ping(const Ping&);
+            Ping& operator=(const Ping&);
+    
+            /**
+             * Publication for ping data.
+             */
+            SRTX::Publication<topic::Ping_msg_t> *m_ping_publication;
+    
+            /**
+             * Subscription to pong data.
+             */
+            SRTX::Subscription<topic::Pong_msg_t> *m_pong_subscription;
+        };
+    
+    } // namespace
+    
+    #endif // task_Ping_hpp
+
+task/Ping.cpp
+
+    #include "task/Ping.hpp"
+    #include <base/XPRINTF.h>
+    
+    namespace task {
+    
+        Ping::Ping(const char *const name)
+            : SRTX::Task(name), m_ping_publication(NULL), m_pong_subscription(NULL)
+        {
+        }
+    
+        bool Ping::init()
+        {
+            m_pong_subscription = new SRTX::Subscription<topic::Pong_msg_t>(
+                topic::pong_topic, get_period());
+            if((NULL == m_pong_subscription) ||
+               (false == m_pong_subscription->is_valid())) {
+                return false;
+            }
+    
+            m_ping_publication = new SRTX::Publication<topic::Ping_msg_t>(
+                topic::ping_topic, get_period());
+            if((NULL == m_ping_publication) ||
+               (false == m_ping_publication->is_valid())) {
+                return false;
+            }
+    
+            /* Set an initial value in the published content.
+             */
+            m_ping_publication->content.count = 0;
+            m_ping_publication->put();
+    
+            return true;
+        }
+    
+        bool Ping::execute()
+        {
+            /* Read the pong message and output the count.
+             */
+            if(false == m_pong_subscription->get()) {
+                EPRINTF("Error retreiving pong data\n");
+            }
+            if(m_pong_subscription->was_updated()) {
+                IPRINTF("Ping gets %u from pong\n",
+                        m_pong_subscription->content.count);
+            }
+    
+            /* Increment and publish the ping count.
+             */
+            ++m_ping_publication->content.count;
+            IPRINTF("Ping puts %u\n", m_ping_publication->content.count);
+            m_ping_publication->put();
+    
+            return true;
+        }
+    
+        void Ping::terminate()
+        {
+            delete(m_pong_subscription);
+            delete(m_ping_publication);
+        }
+    
+    } // namespace
+
+task/Ping_lua.hpp
+
+    #ifndef __task_Ping_lua_hpp__
+    #define __task_Ping_lua_hpp__
+    
+    #include <SCALE/LuaWrapper.h>
+    #include "task/Ping.hpp"
+    
+    namespace task {
+    
+        class Ping_lua {
+          public:
+            /**
+             * The name registered with Lua to describe the class.
+             */
+            static const char class_name[];
+    
+            /**
+             * The set of methods being exposed to Lua through the adapter
+             * class.
+             */
+            static luaL_Reg methods[];
+    
+            /**
+             * Allocate a new instance of the Ping task.
+             * @param L Pointer to the Lua state.
+             * @return A pointer to the Task.
+             */
+            static Ping *allocator(lua_State *L)
+            {
+                return new Ping(luaL_checkstring(L, 1));
+            }
+    
+            /**
+             * Register the contents of this class as an adapter between Lua
+             * and C++ representations of SRTX::Task.
+             * @param L Pointer to the Lua state.
+             * @return Number of elements being passed back through the Lua
+             * stack.
+             */
+            static int register_class(lua_State *L)
+            {
+                luaW_register<Ping>(L, "Ping", NULL, methods, allocator);
+                luaW_extend<Ping, SRTX::Task>(L);
+                return 0;
+            }
+        };
+    
+        const char Ping_lua::class_name[] = "Ping";
+    
+        luaL_Reg Ping_lua::methods[] = { { NULL, NULL } };
+    
+    } // namespace
+    
+    #endif // __task_Ping_lua_hpp__
+
+task/Pong.hpp
+
+    #ifndef task_Pong_hpp
+    #define task_Pong_hpp
+    
+    #include <SRTX/Task.h>
+    #include <SRTX/Publication.h>
+    #include <SRTX/Subscription.h>
+    #include "topic/Ping.hpp"
+    #include "topic/Pong.hpp"
+    
+    namespace task {
+        class Pong : public SRTX::Task {
+          public:
+            /**
+             * Constructor.
+             * @param name Task name.
+             */
+            Pong(const char *const name);
+    
+            /**
+             * Initialization routine.
+             * @return true on success or false on failure.
+             */
+            bool init();
+    
+            /**
+             * This the the function that gets executed on a periodic basis
+             * each time this task is scheduler to run.
+             * @return Return true to continue execution or false to terminate
+             * the task.
+             */
+            bool execute();
+    
+            /**
+             * Terminate routine.
+             */
+            void terminate();
+    
+          private:
+            /* Hide copy constructor and assignment operator.
+             */
+            Pong(const Pong&);
+            Pong& operator=(const Pong&);
+    
+            /**
+             * Publication for pong data.
+             */
+            SRTX::Publication<topic::Pong_msg_t> *m_pong_publication;
+    
+            /**
+             * Subscription to ping data.
+             */
+            SRTX::Subscription<topic::Ping_msg_t> *m_ping_subscription;
+        };
+    
+    } // namespace
+    
+    #endif // task_Pong_hpp
+
+task/Pong.cpp
+
+    #include "task/Pong.hpp"
+    #include <base/XPRINTF.h>
+    
+    namespace task {
+    
+        Pong::Pong(const char *const name)
+            : SRTX::Task(name), m_pong_publication(NULL), m_ping_subscription(NULL)
+        {
+        }
+    
+        bool Pong::init()
+        {
+            m_ping_subscription = new SRTX::Subscription<topic::Ping_msg_t>(
+                topic::ping_topic, get_period());
+            if((NULL == m_ping_subscription) ||
+               (false == m_ping_subscription->is_valid())) {
+                return false;
+            }
+    
+            m_pong_publication = new SRTX::Publication<topic::Pong_msg_t>(
+                topic::pong_topic, get_period());
+            if((NULL == m_pong_publication) ||
+               (false == m_pong_publication->is_valid())) {
+                return false;
+            }
+    
+            /* Set an initial value in the published content.
+             */
+            m_pong_publication->content.count = 0;
+            m_pong_publication->put();
+    
+            return true;
+        }
+    
+        bool Pong::execute()
+        {
+            /* Read the pong message and output the count.
+             */
+            if(false == m_ping_subscription->get()) {
+                EPRINTF("Error retreiving ping data\n");
+            }
+            if(m_ping_subscription->was_updated()) {
+                IPRINTF("Pong gets %u from ping\n",
+                        m_ping_subscription->content.count);
+            }
+    
+            /* Increment and publish the pong count.
+             */
+            ++m_pong_publication->content.count;
+            IPRINTF("Pong puts %u\n", m_pong_publication->content.count);
+            m_pong_publication->put();
+    
+            return true;
+        }
+    
+        void Pong::terminate()
+        {
+            delete(m_ping_subscription);
+            delete(m_pong_publication);
+        }
+    
+    } // namespace
+
+task/Pong_lua.hpp
+
+    #ifndef __task_Pong_lua_hpp__
+    #define __task_Pong_lua_hpp__
+    
+    #include <SCALE/LuaWrapper.h>
+    #include "task/Pong.hpp"
+    
+    namespace task {
+    
+        class Pong_lua {
+          public:
+            /**
+             * The name registered with Lua to describe the class.
+             */
+            static const char class_name[];
+    
+            /**
+             * The set of methods being exposed to Lua through the adapter
+             * class.
+             */
+            static luaL_Reg methods[];
+    
+            /**
+             * Allocate a new instance of the Pong task.
+             * @param L Pointer to the Lua state.
+             * @return A pointer to the Task.
+             */
+            static Pong *allocator(lua_State *L)
+            {
+                return new Pong(luaL_checkstring(L, 1));
+            }
+    
+            /**
+             * Register the contents of this class as an adapter between Lua
+             * and C++ representations of SRTX::Task.
+             * @param L Pointer to the Lua state.
+             * @return Number of elements being passed back through the Lua
+             * stack.
+             */
+            static int register_class(lua_State *L)
+            {
+                luaW_register<Pong>(L, "Pong", NULL, methods, allocator);
+                luaW_extend<Pong, SRTX::Task>(L);
+                return 0;
+            }
+        };
+    
+        const char Pong_lua::class_name[] = "Pong";
+    
+        luaL_Reg Pong_lua::methods[] = { { NULL, NULL } };
+    
+    } // namespace
+    
+    #endif // __task_Pong_lua_hpp__
+
+Notice that each publication and subscription is created in the `init()` function of the task, and takes the argument `get_period()`. This passes the periodic rate of the task which is used to enforce deterministic delivery. For periodic tasks, messages are *latched* at the beginning of the frame for that task's rategroup. I.e., for a 1hz task, before the schedule runs any 1hz task, it makes a copy of all messages subscribed to by 1hz tasks, and the copy is used, even if a task running at a different peridoic rate publishes new data.
+
+Aperiodic tasks can also use the publish/subscribe mechanism, but deterministic delivery is not guaranteed. It is often useful for aperiodic tasks to use the `get_blocking()` method in place of the `get()` method on data that it subscribes to. In this way, the aperiodic task only runs when new data arrives.
+
+Now, lets add the new tasks to the main program and the build system.
+
+In `sprite_main.cpp`, add lines for the *ping* and *pong* tasks.
+
+    #include "task/Hello_lua.hpp"
+    #include "task/Ping_lua.hpp"
+    #include "task/Pong_lua.hpp"
+    
+    ....
+
+    /* Register my tasks with with the Lua executive.
+     */
+    task::Hello_lua::register_class(scale.state());
+    task::Ping_lua::register_class(scale.state());
+    task::Pong_lua::register_class(scale.state());
+
+We need a *Lua* script to drive the program:
+
+ping_pong.lua
+
+    package.path = '/usr/local/lib/SPRITE/?.lua;' .. package.path
+    local s = require 'scheduler'
+    
+    --------------------------------------------------------------------------------
+    -- Set some script constants
+    --------------------------------------------------------------------------------
+    
+    --------------------------------------------------------------------------------
+    -- Initialize the tasks.
+    --------------------------------------------------------------------------------
+    
+    -- Create task properties and set an initial priority.
+    tp = Task_properties.new()
+    priority = tp:MAX_USER_TASK_PRIO()
+    
+    -- Create the scheduler.
+    SCHEDULER_PERIOD = s.HZ_to_period(1)
+    scheduler = s.create(tp, SCHEDULER_PERIOD, priority)
+    priority = priority - 1
+    
+    -- Create the ping task.
+    ping = Ping.new("Ping")
+    s.set_task_properties(ping, tp, SCHEDULER_PERIOD, priority)
+    priority = priority - 1
+    
+    -- Create the pong task.
+    pong = Pong.new("Pong")
+    s.set_task_properties(pong, tp, SCHEDULER_PERIOD * 3, priority)
+    priority = priority - 1
+    
+    --------------------------------------------------------------------------------
+    -- Start up the tasks.
+    --------------------------------------------------------------------------------
+    
+    -- Start everything up.
+    print "Starting tasks..."
+    scheduler:start()
+    pong:start()
+    ping:start()
+    
+    -- Use debug to pause the script and let the tasks run.
+    print "Use control-D to cleanly terminate execution."
+    debug:debug()
+    
+    --------------------------------------------------------------------------------
+    -- Terminate the tasks.
+    --------------------------------------------------------------------------------
+    
+    print "...Exiting"
+    
+    ping:stop()
+    scheduler:stop()
+
+In CMakeLists.txt, and the new task `*.cpp` files to the `add_executable()` call:
+
+    # Add the executable and it's source.
+    add_executable(sprite_main sprite_main.cpp
+                   task/Hello.cpp
+                   task/Ping.cpp
+                   task/Pong.cpp
+                   )
+
+And add an argument to copy the `ping_pong.lua` file to the `build` directory for convenience:
+
+# Copy Lua scripts to the build directory.
+file(COPY hello.lua ping_pong.lua DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+
+Notice that the main program still includes, the `Hello` task, but since we don't create the `hello` task in the `ping_pong.lua` file, that task doesn't exist in the running system. It can be useful to have difference *.lua* scripts or modify scripts to remove task or create alternate tasks when testing and debugging systems.
+
+Now to test our program:
+
+    cd build
+    cmake ..
+    make
+    sudo ./sprite_main ping_pong.lua
+
+You should get an output like this:
+
+    Starting tasks...
+    Use control-D to cleanly terminate execution.
+    lua_debug> Error retreiving pong data
+    Ping puts 1
+    Error retreiving pong data
+    Ping puts 2
+    Ping gets 0 from pong
+    Ping puts 3
+    Pong gets 2 from ping
+    Pong puts 1
+    Ping puts 4
+    Ping puts 5
+    Ping gets 1 from pong
+    Ping puts 6
+    Pong gets 5 from ping
+    Pong puts 2
+    ...Exiting
+
+In the `ping_pong.lua` script we set the `ping` tasks to run at 1hz, and the pong task to run three times slower, and that's exactly what we get.
+
+Notice that the Ping task gets an error the first time it tries to get Pong's data. That's because the input to ping was latched before Pong had a chance to write it's first output. You can also see that when Pong updates it's value, Ping doesn't see the new value of Pong until the 3 second period of the Pong task completes. That is the other half of ensuring deterministic data delivery. Slower tasks don't see new data from faster tasks until thier next frame, and faster tasks don't see slower tasks data until the slower task has completed its frame.
+
+An exception is made when tasks run at the same rate. Same rate data is not latched. Tasks running at the same rate run in priority order. The published data from a higher priority task will be immediatly avaialble to the lower priority tasks and dterministic delivery is still guaranteed regardless of the number of CPU-cores available.
+
+Play with the order and rates of the ping and pong tasks to see how the behavior varies.
