@@ -26,7 +26,7 @@ Hello.hpp
     #ifndef task_Hello_hpp
     #define task_Hello_hpp
     
-    #include "SRTX/Task.h"
+    #include <SRTX/Task.h>
     
     namespace task {
         class Hello : public SRTX::Task {
@@ -45,8 +45,8 @@ Hello.hpp
             bool init();
     
             /**
-             * This the the function that gets executed on a periodic basis
-             * each time this task is scheduler to run.
+             * This function gets executed on a periodic basis
+             * each time this task is scheduled to run.
              * @return Return true to continue execution or false to terminate
              * the task.
              */
@@ -210,7 +210,7 @@ task/Hello_lua.hpp
     #ifndef __task_Hello_lua_hpp__
     #define __task_Hello_lua_hpp__
     
-    #include "SCALE/LuaWrapper.h"
+    #include <SCALE/LuaWrapper.h>
     #include "task/Hello.hpp"
     
     namespace task {
@@ -433,7 +433,7 @@ Now we modify the `Hello` task to implement the logic for setting the number of 
     #ifndef task_Hello_hpp
     #define task_Hello_hpp
     
-    #include "SRTX/Task.h"
+    #include <SRTX/Task.h>
     
     namespace task {
         class Hello : public SRTX::Task {
@@ -453,8 +453,8 @@ Now we modify the `Hello` task to implement the logic for setting the number of 
             bool init();
     
             /**
-             * This the the function that gets executed on a periodic basis
-             * each time this task is scheduler to run.
+             * This function gets executed on a periodic basis
+             * each time this task is scheduled to run.
              * @return Return true to continue execution or false to terminate
              * the task.
              */
@@ -625,8 +625,8 @@ task/Ping.hpp
             bool init();
     
             /**
-             * This the the function that gets executed on a periodic basis
-             * each time this task is scheduler to run.
+             * This function gets executed on a periodic basis
+             * each time this task is scheduled to run.
              * @return Return true to continue execution or false to terminate
              * the task.
              */
@@ -806,8 +806,8 @@ task/Pong.hpp
             bool init();
     
             /**
-             * This the the function that gets executed on a periodic basis
-             * each time this task is scheduler to run.
+             * This function gets executed on a periodic basis
+             * each time this task is scheduled to run.
              * @return Return true to continue execution or false to terminate
              * the task.
              */
