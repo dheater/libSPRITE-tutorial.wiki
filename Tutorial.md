@@ -1089,3 +1089,595 @@ Slower tasks don't see new data from faster tasks until thier next frame, and fa
 An exception is made when tasks run at the same periodic rate. Same rate data is not latched. Tasks running at the same rate run in priority order. The published data from a higher priority task will be immediately avaialble to the lower priority tasks and deterministic delivery is still guaranteed regardless of the number of CPU-cores available.
 
 Play with the order and rates of the ping and pong tasks to see how the behavior varies.
+
+# Services
+## Step 6
+One useful pattern for using libSPRITE is to create *services*. A service is an interface to some capability. Often that capability is to talk to hardware. The service is implemented as a Singleton containing function pointers. A SRTX task is created that implements the interface. This allows for seperation of interface and implementation. This can be useful when different platforms may provide different implementations, or we might use this to replace a real implementation with a fake one to provide data for testing. Below is an example of a UDP port implemented as a service.
+
+First we define the service interface is `service/UDP.hpp`
+
+
+    #ifndef service_UDP_hpp
+    #define service_UDP_hpp
+    
+    namespace service {
+    
+        class UDP {
+          public:
+            static UDP &get_instance()
+            {
+                static UDP instance;
+                return instance;
+            }
+    
+            typedef int (*read_t)(unsigned int channel, void *buffer,
+                                  unsigned int nbytes);
+    
+            typedef int (*write_t)(unsigned int channel, const void *buffer,
+                                   unsigned int nbytes);
+    
+            read_t read;
+            write_t write;
+    
+          private:
+            static int default_read(unsigned int channel, void *buffer,
+                                    unsigned int nbytes)
+            {
+                (void)channel; // Suppress unused variable warnings.
+                (void)buffer;
+                (void)nbytes;
+    
+                return -1;
+            }
+    
+            static int default_write(unsigned int channel, const void *buffer,
+                                     unsigned int nbytes)
+            {
+                (void)channel; // Suppress unused variable warnings.
+                (void)buffer;
+                (void)nbytes;
+    
+                return -1;
+            }
+    
+            /**
+             * Constructor.
+             * The constructor is made private as part of the singleton
+             * pattern.
+             */
+            UDP() : read(default_read), write(default_write)
+            {
+            }
+    
+            /**
+             * Copy constructor.
+             * The copy constructor is made private as part of the singleton
+             * pattern.
+             */
+            UDP(const UDP &);
+    
+            /**
+             * Assignment operator.
+             * The assignment operator is made private as part of the singleton
+             * pattern.
+             */
+            UDP &operator=(const UDP &);
+        };
+    
+    } // namespace
+    
+    #endif // service_UDP_hpp
+
+Notice that we've provided some default implentation of the service functions so if no implementation is provided by the developer, the function pointers are not NULL.
+
+Now we will provide an implementation of this service.
+
+`hwio/UDP.hpp`
+
+
+    #ifndef hwio_UDP_hpp
+    #define hwio_UDP_hpp
+    
+    #include <net/UDP_connection.h>
+    #include <SRTX/Task.h>
+    
+    namespace hwio {
+        /**
+         * This class manages a UDP port.
+         */
+        class UDP : public SRTX::Task {
+          public:
+            /**
+             * Constructor.
+             * @param name Task name.
+             * @param port Port number.
+             * @param hostname Hostname (client-only)
+             */
+            UDP(const char *const name, unsigned int port,
+                const char *const hostname = NULL);
+    
+            /**
+             * UDP initialization routine.
+             * @return true on success or false on failure.
+             */
+            bool init();
+    
+            /**
+             * UDP terminate routine.
+             */
+            void terminate();
+    
+          private:
+            /* Hide copy constructor and assignment operator.
+             */
+            UDP(const UDP&);
+            UDP& operator=(const UDP&);
+    
+            /**
+             * Read input from the UDP socket.
+             * @param channel UDP channel to read from.
+             * @param buffer Input data buffer.
+             * @param nbytes Maximum number of bytes to read.
+             * @return Number of bytes read, or -1 on failure.
+             */
+            static int read(unsigned int channel, void *buffer,
+                            unsigned int nbytes);
+    
+            /**
+             * Write output through the UDP socket.
+             * @param channel UDP channel to write to.
+             * @param buffer Output data buffer.
+             * @param nbytes Number of bytes to write.
+             * @return Number of bytes written, or -1 on failure.
+             */
+            static int write(unsigned int channel, const void *buffer,
+                             unsigned int nbytes);
+    
+            /**
+             * Define the number of ports that we can handle.
+             */
+            static const unsigned int NUM_UDP = 20;
+    
+            /**
+             * Connection to the UDP socket.
+             */
+            static net::UDP_connection *m_conn[NUM_UDP];
+    
+            /**
+             * Port number.
+             */
+            const unsigned int m_port;
+    
+            /**
+             * Hostname
+             */
+            const char* const m_hostname;
+        };
+    
+    } // namespace
+    
+    #endif // hwio_UDP_hpp
+
+`hwio/UDP.cpp`
+
+    #include <net/UDP_client.h>
+    #include <net/UDP_server.h>
+    
+    #include "hwio/UDP.hpp"
+    #include "service/UDP.hpp"
+    
+    namespace hwio {
+        net::UDP_connection *UDP::m_conn[UDP::NUM_UDP];
+    
+        UDP::UDP(const char *const name, unsigned int port,
+                 const char *const hostname)
+            : SRTX::Task(name), m_port(port), m_hostname(hostname)
+        {
+            for(unsigned int i = 0; i < NUM_UDP; ++i) {
+                m_conn[i] = NULL;
+            }
+        }
+    
+        bool UDP::init()
+        {
+            DPRINTF("channel = %d, hostname = %s, port = %d\n", 0, m_hostname,
+                    m_port);
+    
+            if(m_hostname) {
+                DPRINTF("Create new UDP client\n");
+                m_conn[0] = new net::UDP_client(m_hostname, m_port);
+                if((NULL == m_conn[0]) || (false == m_conn[0]->is_valid())) {
+                    EPRINTF("Error creating UDP client\n");
+                    delete(m_conn[0]);
+                    m_conn[0] = NULL;
+                    return false;
+                }
+                /* When acting as a client, we have to send an initial message
+                 * before we receive messages.
+                 */
+                char buffer[] = "Hi\n";
+                m_conn[0]->write(buffer, sizeof(buffer));
+            }
+            else {
+                DPRINTF("Create new UDP server\n");
+                m_conn[0] = new net::UDP_server(m_port);
+                if((NULL == m_conn[0]) || (false == m_conn[0]->is_valid())) {
+                    EPRINTF("Error creating UDP server\n");
+                    delete(m_conn[0]);
+                    m_conn[0] = NULL;
+                    return false;
+                }
+            }
+    
+            /* Set the function pointers for the UDP service.
+             */
+            service::UDP &udp = service::UDP::get_instance();
+            udp.read = read;
+            udp.write = write;
+    
+            /* We return false here because there is no need to schedule this task.
+             * It's execute function does nothing.
+             */
+            return false;
+        }
+    
+        void UDP::terminate()
+        {
+            if(m_conn[0] != NULL) {
+                delete m_conn[0];
+                m_conn[0] = NULL;
+            }
+        }
+    
+        int UDP::read(unsigned int channel, void *buffer, unsigned int nbytes)
+        {
+            if((NULL == m_conn[channel]) ||
+               (false == m_conn[channel]->is_valid())) {
+                return -1;
+            }
+    
+            /* Read blocks program execution until data is received.
+             * If the number of characters to be recieved is larger than
+             * the number of chars available remaining data may be dropped.
+             * res will be set to the actual number of characters
+             * actually read
+             */
+            DPRINTF("Attempting to read channel %d\n", channel);
+            int res = m_conn[channel]->read(buffer, nbytes);
+            if(-1 == res) {
+                PERROR("read");
+                return res;
+            }
+    
+            /* Set end of string, so we can print.
+             */
+            ((char *)buffer)[res] = '\0';
+            DPRINTF("UDP read channel %d:%s:%d\n", channel, (char *)buffer, res);
+    
+            return res;
+        }
+    
+        int UDP::write(unsigned int channel, const void *buffer,
+                       unsigned int nbytes)
+        {
+            if((NULL == m_conn[channel]) ||
+               (false == m_conn[channel]->is_valid())) {
+                return -1;
+            }
+    
+            return m_conn[channel]->write(const_cast<void *>(buffer), nbytes);
+        }
+    }
+
+Notice that the implementation above is a bit lazy. It created an array of pointers to UDP connections, but then only used element `0` of the array. This code was stripped from an implementation that read the UDP host and port names from a configuration file. In its original form, this one task provided many UDP connections, both client and server. For illustration purposes, I've stripped out the configuration file and modified the constructor to take the port and option hostname as a parameter and only handle one connection.
+
+`hwio/UDP_lua.hpp`
+
+    #ifndef hwio_UDP_lua_hpp
+    #define hwio_UDP_lua_hpp
+    
+    #include <SCALE/LuaWrapper.h>
+    #include "hwio/UDP.hpp"
+    
+    namespace hwio {
+    
+        class UDP_lua {
+          public:
+            /**
+             * The name regsitered with Lua to describe the class.
+             */
+            static const char class_name[];
+    
+            /**
+             * The set of methods being exposed to Lua through the adapter
+             * class.
+             */
+            static luaL_Reg methods[];
+    
+            /**
+             * Because we are passing arguments to the constuctor, we cannot use the
+             * default constructor method.
+             * @param L Pointer to the Lua state.
+             * @return A pointer to the Task.
+             */
+            static UDP *allocator(lua_State *L)
+            {
+                /* How many arguments were passed?
+                 */
+                int nargs = lua_gettop(L);
+    
+                /* 2 arguments are passed for UDP clients, 3 for servers.
+                 */
+                return new UDP(luaL_checkstring(L, 1), luaL_checknumber(L, 2),
+                               (3 == nargs) ? luaL_checkstring(L, 3) : NULL);
+            }
+    
+            /**
+             * Register the contents of this class as an adapter between Lua
+             * and C++ representations of SRTX::Task.
+             * @param L Pointer to the Lua state.
+             * @return Number of elements being passed back through the Lua
+             * stack.
+             */
+            static int register_class(lua_State *L)
+            {
+                luaW_register<UDP>(L, "UDP", NULL, methods, allocator);
+                luaW_extend<UDP, SRTX::Task>(L);
+                return 0;
+            }
+        };
+    
+        const char UDP_lua::class_name[] = "UDP";
+    
+        luaL_Reg UDP_lua::methods[] = { { NULL, NULL } };
+    
+    } // namespace
+    
+    #endif // hwio_UDP_lua_hpp
+
+Now we'll add a task that reads data from a UDP port and outputs what it receives to the console.
+
+`task/Echo.hpp`
+
+
+    #ifndef task_Echo_hpp
+    #define task_Echo_hpp
+    
+    #include <SRTX/Task.h>
+    
+    namespace task {
+        class Echo : public SRTX::Task {
+    
+          public:
+            /**
+             * Constructor.
+             * @param name Task name.
+             */
+            Echo(const char *const name);
+    
+            /**
+             * Initialization routine.
+             * @return true on success or false on failure.
+             */
+            bool init();
+    
+            /**
+             * This function gets executed each time this task is scheduled to run.
+             * @return Return true to continue execution or false to terminate
+             * the task.
+             */
+            bool execute();
+    
+            /**
+             * Terminate routine.
+             */
+            void terminate();
+        };
+    
+    } // namespace
+    
+    #endif // task_Echo_hpp
+
+`task/Echo.cpp`
+
+
+    #include "task/Echo.hpp"
+    #include "service/UDP.hpp"
+    #include <base/XPRINTF.h>
+    
+    namespace task {
+    
+        Echo::Echo(const char *const name) : SRTX::Task(name)
+        {
+        }
+    
+        bool Echo::init()
+        {
+            return true;
+        }
+    
+        bool Echo::execute()
+        {
+            static service::UDP &udp = service::UDP::get_instance();
+            const unsigned int NBYTES = 256;
+            static char buffer[NBYTES];
+    
+            if(-1 == udp.read(0, buffer, NBYTES)) {
+                EPRINTF("ERROR in UDP read\n");
+            }
+            else {
+                IPRINTF("%s\n", buffer);
+            }
+    
+            return true;
+        }
+    
+        void Echo::terminate()
+        {
+        }
+    
+    } // namespace
+
+`task/Echo_lua.hpp`
+
+
+    #ifndef __task_Echo_lua_hpp__
+    #define __task_Echo_lua_hpp__
+    
+    #include <SCALE/LuaWrapper.h>
+    #include "task/Echo.hpp"
+    
+    namespace task {
+    
+        class Echo_lua {
+          public:
+            /**
+             * The name registered with Lua to describe the class.
+             */
+            static const char class_name[];
+    
+            /**
+             * The set of methods being exposed to Lua through the adapter
+             * class.
+             */
+            static luaL_Reg methods[];
+    
+            /**
+             * Allocate a new instance of the Echo task.
+             * @param L Pointer to the Lua state.
+             * @return A pointer to the Task.
+             */
+            static Echo *allocator(lua_State *L)
+            {
+                return new Echo(luaL_checkstring(L, 1));
+            }
+    
+            /**
+             * Register the contents of this class as an adapter between Lua
+             * and C++ representations of SRTX::Task.
+             * @param L Pointer to the Lua state.
+             * @return Number of elements being passed back through the Lua
+             * stack.
+             */
+            static int register_class(lua_State *L)
+            {
+                luaW_register<Echo>(L, "Echo", NULL, methods, allocator);
+                luaW_extend<Echo, SRTX::Task>(L);
+                return 0;
+            }
+        };
+    
+        const char Echo_lua::class_name[] = "Echo";
+    
+        luaL_Reg Echo_lua::methods[] = { { NULL, NULL } };
+    
+    } // namespace
+    
+    #endif // __task_Echo_lua_hpp__
+
+Add the following lines to `sprite_main.cpp`
+
+    #include "hwio/UDP_lua.hpp"
+    #include "task/Echo_lua.hpp"
+
+    /* Register my tasks with with the Lua executive.
+     */
+    hwio::UDP_lua::register_class(scale.state());
+    task::Echo_lua::register_class(scale.state());
+
+Create a Lua script to create and run the new tasks
+
+`echo.lua`
+
+    package.path = '/usr/local/lib/SPRITE/?.lua;' .. package.path
+    local s = require 'scheduler'
+    
+    --------------------------------------------------------------------------------
+    -- Set some script constants
+    --------------------------------------------------------------------------------
+    
+    HELLO_NTIMES = 10
+    PORT = 9876
+    HOST = "localhost"
+    
+    --------------------------------------------------------------------------------
+    -- Initialize the tasks.
+    --------------------------------------------------------------------------------
+    
+    -- Create task properties and set an initial priority.
+    tp = Task_properties.new()
+    priority = tp:MAX_USER_TASK_PRIO()
+    
+    -- Create the scheduler.
+    SCHEDULER_PERIOD = s.HZ_to_period(1)
+    scheduler = s.create(tp, SCHEDULER_PERIOD, priority)
+    priority = priority - 1
+    
+    -- Create the hello world task.
+    hello = Hello.new("Hello", HELLO_NTIMES)
+    s.set_task_properties(hello, tp, SCHEDULER_PERIOD, priority)
+    priority = priority - 1
+    
+    -- Create the udp service.
+    udp = UDP.new("UDP", PORT)
+    s.set_task_properties(udp, tp, 0, priority)
+    priority = priority - 1
+    
+    -- Create the aperiodic echo task.
+    echo = Echo.new("Echo")
+    s.set_task_properties(echo, tp, 0, priority)
+    priority = priority - 1
+    
+    --------------------------------------------------------------------------------
+    -- Start up the tasks.
+    --------------------------------------------------------------------------------
+    
+    -- Start everything up.
+    print "Starting tasks..."
+    scheduler:start()
+    hello:start()
+    udp:start()
+    echo:start()
+    
+    -- Use debug to pause the script and let the tasks run.
+    print "Use control-D to cleanly terminate execution."
+    debug:debug()
+    
+    --------------------------------------------------------------------------------
+    -- Terminate the tasks.
+    --------------------------------------------------------------------------------
+    
+    print "...Exiting"
+    
+    echo:start()
+    hello:stop()
+    scheduler:stop()
+
+Notice we started with the `hello.lua` file and added to it. I decided to leave the `hello` task in place so you can see the task doing something even without input over the network.
+
+And make the following changes to `CMakeLists.txt`
+
+    # Add the executable and it's source.
+    add_executable(sprite_main sprite_main.cpp
+                   hwio/UDP.cpp
+                   task/Echo.cpp
+                   task/Hello.cpp
+                   task/Ping.cpp
+                   task/Pong.cpp
+                   )
+    
+    # Copy Lua scripts to the build directory.
+    file(COPY hello.lua ping_pong.lua echo.lua DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+
+Now build and run the program.
+
+    cd build
+    cmake ..
+    make ..
+    sudo ./sprite_main echo.lua
+
+We have now started a UDP server listening on port `9876`. In another window, we can use `netcat` to send data to that port.
+
+    nc -u localhost 9876
+
+When you enter data into the `netcat` window, you should see it output in the window running the libSPRITE `Echo` task.
